@@ -25,7 +25,8 @@
   * { box-sizing: border-box; }
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:var(--navy);
                font-family:'Inter','Segoe UI',Roboto,Arial,sans-serif; -webkit-tap-highlight-color:transparent; }
-  #app { position:fixed; left:0; top:0; width:100%; height:100%; border:0; display:block; background:#F4F6FA; }
+  /* ocupa exatamente a área visível; dvh acompanha a rotação e as barras do sistema (o JS abaixo reforça) */
+  #app { position:fixed; left:0; top:0; width:100vw; height:100vh; height:100dvh; border:0; display:block; background:#F4F6FA; }
   /* abertura: fica no ar enquanto o servidor acorda */
   #splash { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
             gap:1.1rem; background:var(--navy); color:#fff; text-align:center; padding:2rem; z-index:5;
@@ -85,21 +86,37 @@
     setTimeout(() => splash.classList.add("sai"), 25000);                // segurança: nunca travar na abertura
   }
 
-  // o app mede a altura da janela ao abrir; dentro do atalho essa medida às vezes sai errada (em pé, com as barras do
-  // sistema), e a tela fica cortada. Aqui a altura é fixada em pixels e "cutucada" para o app medir de novo.
-  const alturaReal = () => Math.round((window.visualViewport && window.visualViewport.height) || window.innerHeight);
-  let h0 = 0;
+  // o app mede a tela ao abrir; dentro do atalho instalado essa medida às vezes sai errada (as barras do sistema e,
+  // principalmente, ao girar o tablet: o atalho informa o tamanho antigo por alguns instantes e a tela fica cortada).
+  // Aqui largura e altura são fixadas em pixels a partir da área visível real, de novo a cada giro, e "cutucadas"
+  // para o app medir outra vez.
+  const vv = window.visualViewport;
+  const area = () => ({
+    w: Math.round(Math.min(window.innerWidth, (vv && vv.width) || 1e9, document.documentElement.clientWidth || 1e9)),
+    h: Math.round(Math.min(window.innerHeight, (vv && vv.height) || 1e9, document.documentElement.clientHeight || 1e9)),
+  });
+  let w0 = 0, h0 = 0;
   const ajustar = (forcar) => {
-    const h = alturaReal();
-    if (!forcar && h === h0) return;
-    h0 = h;
+    const {w, h} = area();
+    if (!w || !h || (!forcar && w === w0 && h === h0)) return;
+    w0 = w; h0 = h;
+    frame.style.width = w + "px";
     frame.style.height = (h - 1) + "px";
     requestAnimationFrame(() => { frame.style.height = h + "px"; });   // o pulo de 1px obriga o app a recalcular
   };
+  // depois de girar, o tamanho certo chega aos poucos: confere várias vezes nos primeiros segundos
+  const aposGirar = () => [60, 200, 450, 800, 1300, 2000].forEach(ms => setTimeout(() => ajustar(ms >= 800), ms));
   addEventListener("resize", () => ajustar(false));
-  addEventListener("orientationchange", () => { setTimeout(() => ajustar(true), 250); setTimeout(() => ajustar(true), 800); });
+  addEventListener("orientationchange", aposGirar);
+  if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", aposGirar);
+  if (window.matchMedia) {
+    const mq = matchMedia("(orientation: landscape)");
+    (mq.addEventListener ? mq.addEventListener("change", aposGirar) : mq.addListener(aposGirar));
+  }
   addEventListener("pageshow", () => ajustar(true));
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => ajustar(false));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) aposGirar(); });   // voltou ao app já girado
+  if (vv) vv.addEventListener("resize", () => ajustar(false));
+  if (window.ResizeObserver) new ResizeObserver(() => ajustar(false)).observe(document.documentElement);
   frame.addEventListener("load", () => { ajustar(true); setTimeout(() => ajustar(true), 1500); });
   ajustar(true);
 
